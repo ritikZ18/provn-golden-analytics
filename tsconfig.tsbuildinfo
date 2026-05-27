@@ -1,1 +1,1 @@
-{"root":["./src/main.tsx","./src/components/SpendingDashboard.tsx","./src/services/aiAudit.ts","./src/services/analyticsService.ts","./src/services/dataLoader.ts","./src/types/index.ts","./src/utils/styles.ts","./vite.config.ts"],"version":"5.9.3"}
+{"root":["./src/main.tsx","./src/components/PreLoader.tsx","./src/components/SpendingDashboard.tsx","./src/components/TotalSpendingHero.tsx","./src/services/aiAudit.ts","./src/services/analyticsService.ts","./src/services/dataLoader.ts","./src/types/index.ts","./src/utils/styles.ts","./vite.config.ts"],"version":"5.9.3"}
