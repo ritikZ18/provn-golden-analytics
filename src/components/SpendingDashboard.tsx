@@ -62,7 +62,6 @@ import {
   cardStyle,
   flex,
 } from "../utils/styles";
-import { PreLoader } from "./PreLoader";
 import { TotalSpendingHero } from "./TotalSpendingHero";
 
 const ANTHROPIC_API_KEY = import.meta.env.VITE_ANTHROPIC_API_KEY as
@@ -70,6 +69,11 @@ const ANTHROPIC_API_KEY = import.meta.env.VITE_ANTHROPIC_API_KEY as
   | undefined;
 const ANTHROPIC_MODEL =
   import.meta.env.VITE_ANTHROPIC_MODEL || "claude-sonnet-4-20250514";
+
+const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY as
+  | string
+  | undefined;
+const GEMINI_MODEL = import.meta.env.VITE_GEMINI_MODEL || "gemini-pro";
 
 const CHART_COLORS = [
   "#0078D4",
@@ -337,27 +341,106 @@ export default function SpendingDashboard() {
   const statusView = loading ? (
     <div
       style={{
-        padding: 40,
-        fontFamily: "Roboto, sans-serif",
-        color: theme.muted,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: "100vh",
+        background: theme.pageBg,
+        gap: "20px",
+        fontFamily: "Poppins",
       }}
     >
-      Loading spending data from the public CSV…
+      <div style={{ fontSize: "64px", animation: "bounce 2s infinite" }}>
+        📊
+      </div>
+      <div style={{ fontSize: "20px", fontWeight: 600, color: theme.text }}>
+        Loading spending data...
+      </div>
+      <div style={{ fontSize: "14px", color: theme.muted }}>
+        Parsing CSV from /public
+      </div>
+      <div
+        style={{
+          width: "240px",
+          height: "3px",
+          background: theme.border,
+          borderRadius: "2px",
+          overflow: "hidden",
+          marginTop: "12px",
+        }}
+      >
+        <div
+          style={{
+            height: "100%",
+            background: `linear-gradient(90deg, ${theme.primary}, ${theme.success})`,
+            animation: "pulse 1.5s ease-in-out infinite",
+            width: "30%",
+          }}
+        />
+      </div>
     </div>
   ) : loadError ? (
     <div
       style={{
-        padding: 40,
-        fontFamily: "Roboto, sans-serif",
-        color: theme.danger,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: "100vh",
+        background: theme.pageBg,
+        gap: "16px",
+        fontFamily: "Poppins",
+        padding: "40px 24px",
       }}
     >
-      Error loading data: {loadError}
+      <div style={{ fontSize: "64px" }}>⚠️</div>
+      <div style={{ fontSize: "20px", fontWeight: 600, color: theme.danger }}>
+        Failed to load data
+      </div>
+      <div
+        style={{
+          fontSize: "14px",
+          color: theme.muted,
+          textAlign: "center",
+          maxWidth: "400px",
+          lineHeight: 1.6,
+        }}
+      >
+        {loadError}
+      </div>
+      <button
+        onClick={() => window.location.reload()}
+        style={{
+          marginTop: "12px",
+          padding: "10px 20px",
+          background: theme.primary,
+          color: "#fff",
+          border: "none",
+          borderRadius: 4,
+          fontFamily: "Poppins",
+          fontSize: "14px",
+          fontWeight: 500,
+          cursor: "pointer",
+        }}
+      >
+        Retry
+      </button>
     </div>
   ) : null;
 
   if (statusView) {
-    return statusView;
+    return (
+      <div style={{ background: theme.pageBg, minHeight: "100vh" }}>
+        <style>{`
+          @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+          }
+        `}</style>
+        {statusView}
+      </div>
+    );
   }
 
   // ── AI Story Angles ─────────────────────────────────────────────
@@ -369,55 +452,102 @@ export default function SpendingDashboard() {
       topVendor: byVendor[0]?.vendor,
       filters: { agency, cat, quarter },
     };
+
+    const prompt = `Return ONLY JSON array of 3 investigative story angles for WA State spending data: total ${summary.totalSpend}, top agency ${summary.topAgency}, top vendor ${summary.topVendor}. Format: [{"headline":"...","angle":"...","dataPoint":"..."}]`;
+
     const requestBody = {
-      model: ANTHROPIC_MODEL,
-      max_tokens: 800,
-      messages: [
+      contents: [
         {
           role: "user",
-          content: `Return ONLY JSON array of 3 investigative story angles for WA State spending data: total ${summary.totalSpend}, top agency ${summary.topAgency}, top vendor ${summary.topVendor}. Format: [{"headline":"...","angle":"...","dataPoint":"..."}]`,
+          parts: [{ text: prompt }],
         },
       ],
+      generationConfig: {
+        maxOutputTokens: 800,
+        temperature: 0.7,
+      },
     };
+
     logAiEvent({
       source: "story_angles",
       kind: "input",
       input: requestBody,
       meta: summary,
     });
+
     try {
-      if (!ANTHROPIC_API_KEY) {
-        throw new Error("Missing VITE_ANTHROPIC_API_KEY");
+      if (!GEMINI_API_KEY) {
+        throw new Error("Missing VITE_GEMINI_API_KEY");
       }
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": ANTHROPIC_API_KEY,
-          "anthropic-version": "2023-06-01",
+
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(requestBody),
         },
-        body: JSON.stringify(requestBody),
-      });
+      );
+
+      console.log("📨 Gemini response status:", res.status);
       const data = await res.json();
-      const text = data.content
-        .map((c: any) => c.text || "")
-        .join("")
-        .replace(/```json|```/g, "")
+      console.log("📦 Gemini response:", data);
+
+      if (!res.ok) {
+        throw new Error(
+          `Gemini API error: ${data.error?.message || JSON.stringify(data)}`,
+        );
+      }
+
+      let text = "";
+      if (data.candidates && data.candidates[0]) {
+        const candidate = data.candidates[0];
+        if (
+          candidate.content &&
+          candidate.content.parts &&
+          candidate.content.parts[0]
+        ) {
+          text = candidate.content.parts[0].text || "";
+        }
+      }
+
+      console.log("📄 Extracted text:", text);
+
+      text = text
+        .replace(/```json\n?/g, "")
+        .replace(/```\n?/g, "")
         .trim();
+
+      console.log("🧹 Cleaned text:", text);
+
       logAiEvent({
         source: "story_angles",
         kind: "output",
         input: summary,
         output: text,
       });
-      setAiAngles(JSON.parse(text));
+
+      if (text) {
+        try {
+          const parsed = JSON.parse(text);
+          console.log("✅ Parsed JSON:", parsed);
+          setAiAngles(parsed);
+        } catch (parseError) {
+          console.error("❌ JSON parse error:", parseError, "Text:", text);
+          throw parseError;
+        }
+      }
     } catch (e) {
+      console.error("❌ Story angles error:", e);
       logAiEvent({
         source: "story_angles",
         kind: "error",
         input: summary,
         output: String(e),
       });
+      console.error("Error fetching story angles:", e);
     }
     setAiLoading(false);
   };
@@ -737,7 +867,47 @@ export default function SpendingDashboard() {
 
   // ── Render ────────────────────────────────────────────────────────
   if (loading) {
-    return <PreLoader onComplete={() => {}} totalSpend={total} />;
+    return (
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          minHeight: "100vh",
+          background: theme.pageBg,
+          gap: "24px",
+          fontFamily: "Poppins",
+        }}
+      >
+        <div style={{ fontSize: "48px" }}>📊</div>
+        <div style={{ fontSize: "18px", fontWeight: 600, color: theme.text }}>
+          Loading spending data...
+        </div>
+        <div style={{ fontSize: "14px", color: theme.muted }}>
+          Parsing CSV from /public
+        </div>
+        <div
+          style={{
+            width: "200px",
+            height: "4px",
+            background: theme.border,
+            borderRadius: "2px",
+            overflow: "hidden",
+            marginTop: "12px",
+          }}
+        >
+          <div
+            style={{
+              height: "100%",
+              background: `linear-gradient(90deg, ${theme.primary}, ${theme.success})`,
+              animation: "pulse 1.5s ease-in-out infinite",
+              width: "30%",
+            }}
+          />
+        </div>
+      </div>
+    );
   }
 
   return (
